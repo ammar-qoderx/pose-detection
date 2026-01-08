@@ -1,98 +1,156 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import React, { useCallback, useState } from "react";
+import { Button, Dimensions, Image, StyleSheet, Text, View } from "react-native";
+import { launchImageLibrary } from "react-native-image-picker";
+import Svg, { Circle, Line } from "react-native-svg";
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+import {
+  Delegate,
+  KnownPoseLandmarkConnections,
+  PoseDetectionOnImage
+} from "react-native-mediapipe-posedetection";
+
+const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
 export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+  const [imageUri, setImageUri] = useState<string | null>(null);
+  const [imageDims, setImageDims] = useState({ width: 0, height: 0 });
+  const [landmarks, setLandmarks] = useState<any[]>([]);
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+  const pickImageAndDetect = useCallback(async () => {
+    const res = await launchImageLibrary({ mediaType: "photo" });
+
+    if (res.didCancel || !res.assets?.[0]) return;
+
+    const img = res.assets[0];
+
+    if (!img.uri) {
+      console.log("❌ No image URI");
+      return;
+    }
+
+    // Display the image
+    setImageUri(img.uri);
+    setImageDims({ width: img.width || 0, height: img.height || 0 });
+    setLandmarks([]);
+
+    try {
+      const result = await PoseDetectionOnImage(
+        img.uri,
+        "pose_landmarker_lite.task",
+        {
+          delegate: Delegate.GPU,
+          numPoses: 1,
+          minPoseDetectionConfidence: 0.5,
+          minPosePresenceConfidence: 0.5,
+        }
+      );
+
+      if (!result.results || result.results.length === 0 || !result.results[0].landmarks || result.results[0].landmarks.length === 0) {
+        console.log("❌ No pose detected");
+        return;
+      }
+
+      console.log(
+        "✅ Pose detected:",
+        result.results[0].landmarks[0].length,
+         JSON.stringify(result.results[0],null,2) ,  result.results[0].landmarks[0],
+        "landmarks"
+      );
+      console.log("Inference time:", result.inferenceTime, "ms");
+
+      // Save landmarks for drawing
+      setLandmarks(result.results[0].landmarks[0]);
+    } catch (error) {
+      console.error("Pose detection error:", error);
+    }
+  }, []);
+
+  // Calculate display dimensions
+  const displayWidth = SCREEN_WIDTH - 40;
+  const displayHeight = imageDims.width > 0 
+    ? (imageDims.height / imageDims.width) * displayWidth 
+    : 300;
+
+  return (
+    <View style={styles.container}>
+      <Button title="Pick Image & Detect Pose" onPress={pickImageAndDetect} />
+      
+      {imageUri && (
+        <View style={styles.imageContainer}>
+          <Image
+            source={{ uri: imageUri }}
+            style={{ width: displayWidth, height: displayHeight }}
+            resizeMode="contain"
+          />
+          
+          {landmarks.length > 0 && (
+            <Svg
+              style={StyleSheet.absoluteFill}
+              width={displayWidth}
+              height={displayHeight}
+            >
+              {/* Draw skeleton connections */}
+              {KnownPoseLandmarkConnections.map((connection, index) => {
+                const [startIdx, endIdx] = connection;
+                const start = landmarks[startIdx];
+                const end = landmarks[endIdx];
+                
+                if (!start || !end) return null;
+                
+                return (
+                  <Line
+                    key={`line-${index}`}
+                    x1={start.x * displayWidth}
+                    y1={start.y * displayHeight}
+                    x2={end.x * displayWidth}
+                    y2={end.y * displayHeight}
+                    stroke="#00FF00"
+                    strokeWidth="2"
+                  />
+                );
+              })}
+              
+              {/* Draw landmark points */}
+              {landmarks.map((landmark, index) => (
+                <Circle
+                  key={`point-${index}`}
+                  cx={landmark.x * displayWidth}
+                  cy={landmark.y * displayHeight}
+                  r="4"
+                  fill="#FF0000"
+                />
+              ))}
+            </Svg>
+          )}
+        </View>
+      )}
+      
+      <Text style={styles.hint}>
+        {imageUri 
+          ? landmarks.length > 0 
+            ? "✅ Pose detected with skeleton overlay" 
+            : "Processing..."
+          : "Pick an image to detect pose"}
+      </Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  container: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+    backgroundColor: "#fff",
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  imageContainer: {
+    marginTop: 20,
+    position: "relative",
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  hint: {
+    marginTop: 10,
+    textAlign: "center",
+    color: "#666",
   },
 });
