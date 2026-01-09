@@ -1,156 +1,117 @@
-import React, { useCallback, useState } from "react";
-import { Button, Dimensions, Image, StyleSheet, Text, View } from "react-native";
-import { launchImageLibrary } from "react-native-image-picker";
-import Svg, { Circle, Line } from "react-native-svg";
+import { useRouter } from "expo-router";
+import React from "react";
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 
-import {
-  Delegate,
-  KnownPoseLandmarkConnections,
-  PoseDetectionOnImage
-} from "react-native-mediapipe-posedetection";
-
-const { width: SCREEN_WIDTH } = Dimensions.get("window");
+const exercises = [
+  { id: "bicep", name: "Bicep Curl", icon: "💪" },
+  { id: "squat", name: "Squat", icon: "🦵" },
+  { id: "pushup", name: "Push Up", icon: "🤸" },
+  { id: "plank", name: "Plank", icon: "🧘" },
+  { id: "lunge", name: "Lunges", icon: "🏃" },
+  { id: "shoulder", name: "Shoulder Press", icon: "🏋️" },
+  { id: "jumpingjack", name: "Jumping Jacks", icon: "🤾" },
+  { id: "situp", name: "Sit-ups", icon: "🧎" },
+];
 
 export default function HomeScreen() {
-  const [imageUri, setImageUri] = useState<string | null>(null);
-  const [imageDims, setImageDims] = useState({ width: 0, height: 0 });
-  const [landmarks, setLandmarks] = useState<any[]>([]);
+  const router = useRouter();
 
-  const pickImageAndDetect = useCallback(async () => {
-    const res = await launchImageLibrary({ mediaType: "photo" });
-
-    if (res.didCancel || !res.assets?.[0]) return;
-
-    const img = res.assets[0];
-
-    if (!img.uri) {
-      console.log("❌ No image URI");
-      return;
-    }
-
-    // Display the image
-    setImageUri(img.uri);
-    setImageDims({ width: img.width || 0, height: img.height || 0 });
-    setLandmarks([]);
-
-    try {
-      const result = await PoseDetectionOnImage(
-        img.uri,
-        "pose_landmarker_lite.task",
-        {
-          delegate: Delegate.GPU,
-          numPoses: 1,
-          minPoseDetectionConfidence: 0.5,
-          minPosePresenceConfidence: 0.5,
-        }
-      );
-
-      if (!result.results || result.results.length === 0 || !result.results[0].landmarks || result.results[0].landmarks.length === 0) {
-        console.log("❌ No pose detected");
-        return;
-      }
-
-      console.log(
-        "✅ Pose detected:",
-        result.results[0].landmarks[0].length,
-         JSON.stringify(result.results[0],null,2) ,  result.results[0].landmarks[0],
-        "landmarks"
-      );
-      console.log("Inference time:", result.inferenceTime, "ms");
-
-      // Save landmarks for drawing
-      setLandmarks(result.results[0].landmarks[0]);
-    } catch (error) {
-      console.error("Pose detection error:", error);
-    }
-  }, []);
-
-  // Calculate display dimensions
-  const displayWidth = SCREEN_WIDTH - 40;
-  const displayHeight = imageDims.width > 0 
-    ? (imageDims.height / imageDims.width) * displayWidth 
-    : 300;
+  const selectExercise = (exerciseId: string) => {
+    router.push({
+      pathname: "/exercise",
+      params: { type: exerciseId }
+    } as any);
+  };
 
   return (
-    <View style={styles.container}>
-      <Button title="Pick Image & Detect Pose" onPress={pickImageAndDetect} />
-      
-      {imageUri && (
-        <View style={styles.imageContainer}>
-          <Image
-            source={{ uri: imageUri }}
-            style={{ width: displayWidth, height: displayHeight }}
-            resizeMode="contain"
-          />
-          
-          {landmarks.length > 0 && (
-            <Svg
-              style={StyleSheet.absoluteFill}
-              width={displayWidth}
-              height={displayHeight}
-            >
-              {/* Draw skeleton connections */}
-              {KnownPoseLandmarkConnections.map((connection, index) => {
-                const [startIdx, endIdx] = connection;
-                const start = landmarks[startIdx];
-                const end = landmarks[endIdx];
-                
-                if (!start || !end) return null;
-                
-                return (
-                  <Line
-                    key={`line-${index}`}
-                    x1={start.x * displayWidth}
-                    y1={start.y * displayHeight}
-                    x2={end.x * displayWidth}
-                    y2={end.y * displayHeight}
-                    stroke="#00FF00"
-                    strokeWidth="2"
-                  />
-                );
-              })}
-              
-              {/* Draw landmark points */}
-              {landmarks.map((landmark, index) => (
-                <Circle
-                  key={`point-${index}`}
-                  cx={landmark.x * displayWidth}
-                  cy={landmark.y * displayHeight}
-                  r="4"
-                  fill="#FF0000"
-                />
-              ))}
-            </Svg>
-          )}
-        </View>
-      )}
-      
-      <Text style={styles.hint}>
-        {imageUri 
-          ? landmarks.length > 0 
-            ? "✅ Pose detected with skeleton overlay" 
-            : "Processing..."
-          : "Pick an image to detect pose"}
-      </Text>
-    </View>
+    <ScrollView contentContainerStyle={styles.container}>
+      <Text style={styles.title}>Select Exercise</Text>
+      <Text style={styles.subtitle}>Choose an exercise to analyze</Text>
+
+      <View style={styles.exerciseGrid}>
+        {exercises.map((exercise) => (
+          <TouchableOpacity
+            key={exercise.id}
+            style={styles.exerciseCard}
+            onPress={() => selectExercise(exercise.id)}
+          >
+            <Text style={styles.exerciseIcon}>{exercise.icon}</Text>
+            <Text style={styles.exerciseName}>{exercise.name}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      <View style={styles.infoBox}>
+        <Text style={styles.infoTitle}>How it works:</Text>
+        <Text style={styles.infoText}>1. Select an exercise</Text>
+        <Text style={styles.infoText}>2. Upload your workout video</Text>
+        <Text style={styles.infoText}>3. Get real-time feedback</Text>
+        <Text style={styles.infoText}>4. See your perfection score</Text>
+      </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
+    flexGrow: 1,
     padding: 20,
-    backgroundColor: "#fff",
+    backgroundColor: "#f5f5f5",
   },
-  imageContainer: {
-    marginTop: 20,
-    position: "relative",
+  title: {
+    fontSize: 32,
+    fontWeight: "bold",
+    color: "#333",
+    marginTop: 40,
+    marginBottom: 10,
   },
-  hint: {
-    marginTop: 10,
-    textAlign: "center",
+  subtitle: {
+    fontSize: 16,
     color: "#666",
+    marginBottom: 30,
+  },
+  exerciseGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+  },
+  exerciseCard: {
+    width: "48%",
+    backgroundColor: "#fff",
+    borderRadius: 15,
+    padding: 20,
+    marginBottom: 15,
+    alignItems: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  exerciseIcon: {
+    fontSize: 50,
+    marginBottom: 10,
+  },
+  exerciseName: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#333",
+  },
+  infoBox: {
+    backgroundColor: "#e3f2fd",
+    borderRadius: 10,
+    padding: 20,
+    marginTop: 20,
+  },
+  infoTitle: {
+    fontSize: 18,
+    fontWeight: "bold",
+    color: "#1976d2",
+    marginBottom: 10,
+  },
+  infoText: {
+    fontSize: 14,
+    color: "#555",
+    marginVertical: 3,
   },
 });
